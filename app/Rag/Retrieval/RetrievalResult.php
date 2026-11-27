@@ -41,6 +41,11 @@ final readonly class RetrievalResult
      */
     public function topScore(): ?float
     {
+        // Oracle 的 Chunk 分數是佔位值，不是 Cosine
+        if ($this->contextSource === ContextSource::Oracle) {
+            return null;
+        }
+
         // 非 Dense 模式時 chunks 的 score 是 RRF 分數，不能當成 Cosine 使用
         $fallback = $this->mode === RetrievalMode::Dense ? ($this->chunks[0]->score ?? null) : null;
 

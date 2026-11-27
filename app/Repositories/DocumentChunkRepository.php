@@ -4,10 +4,12 @@ namespace App\Repositories;
 
 use App\Documents\Chunking\ChunkDraft;
 use App\Documents\DocumentStatus;
+use App\Models\Document;
 use App\Models\DocumentChunk;
 use App\Rag\Search\SearchTextNormalizer;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class DocumentChunkRepository
 {
@@ -41,6 +43,23 @@ class DocumentChunkRepository
         return DocumentChunk::with('document')->whereKey($ids)
             ->whereHas('document', fn ($q) => $q->where('status_key', DocumentStatus::Indexed))
             ->get()->keyBy('id');
+    }
+
+    /**
+     * 已建立索引的文件中，某一條的所有 Chunk（依 chunk_index）。documentStem 是去掉檔名編號與副檔名的法規名稱，
+     * 完全相同才算（主法名稱是施行細則名稱的子字串）；條號比對 section 最後一段，與測試集的規則相同。
+     *
+     * @return Collection<int, DocumentChunk>
+     */
+    public function indexedArticle(string $documentStem, string $article): Collection
+    {
+        $documentIds = Document::where('status_key', DocumentStatus::Indexed)->get(['id', 'name'])
+            ->filter(fn (Document $d) => preg_replace('/^\d+_|\.pdf$/u', '', $d->name) === $documentStem)
+            ->modelKeys();
+
+        return DocumentChunk::with('document')->whereIn('document_id', $documentIds)->orderBy('document_id')->orderBy('chunk_index')->get()
+            ->filter(fn (DocumentChunk $c) => Str::afterLast($c->section ?? '', ' / ') === "第 {$article} 條")
+            ->values();
     }
 
     /**

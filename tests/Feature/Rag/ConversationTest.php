@@ -104,6 +104,7 @@ class ConversationTest extends TestCase
             ['answered', 'skipped', false, '公司的特休規定是什麼？', true],
             [$response['status'], $response['rewrite_status'], $response['rewrite_called'], $response['rewritten_question'], is_int($response['conversation_id'])],
         );
+        $this->assertSame(QuerySource::Api, Conversation::find($response['conversation_id'])->source_key);
     }
 
     // ---- 追問 ----
@@ -427,7 +428,7 @@ class ConversationTest extends TestCase
     public function test_repository_reads_turns_in_order_with_limit(): void
     {
         $repository = new ConversationRepository;
-        $id = $repository->create('fake')->id;
+        $id = $repository->create('fake', QuerySource::Cli)->id;
         foreach (['一', '二', '三', '四'] as $n) {
             $repository->addExchange($id, "問題{$n}", "問題{$n}", RewriteStatus::Skipped, "回答{$n}", AnswerStatus::Answered);
         }

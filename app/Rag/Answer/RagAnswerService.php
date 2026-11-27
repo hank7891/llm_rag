@@ -88,7 +88,7 @@ class RagAnswerService
         }
 
         if ($options->conversationId === null) {
-            return [$this->conversations->create($provider)->id, [], $provider];
+            return [$this->conversations->create($provider, $options->source)->id, [], $provider];
         }
 
         $conversation = $this->conversations->find($options->conversationId)

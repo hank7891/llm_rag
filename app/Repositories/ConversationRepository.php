@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Models\Conversation;
 use App\Models\ConversationMessage;
 use App\Rag\Answer\AnswerStatus;
+use App\Rag\Answer\QuerySource;
 use App\Rag\Conversation\ConversationRole;
 use App\Rag\Conversation\RewriteStatus;
 use App\Rag\Conversation\Turn;
@@ -12,9 +13,9 @@ use Illuminate\Support\Facades\DB;
 
 class ConversationRepository
 {
-    public function create(string $provider): Conversation
+    public function create(string $provider, QuerySource $source): Conversation
     {
-        return Conversation::create(['provider' => $provider]);
+        return Conversation::create(['provider' => $provider, 'source_key' => $source]);
     }
 
     public function find(int $id): ?Conversation

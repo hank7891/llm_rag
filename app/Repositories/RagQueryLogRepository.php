@@ -50,6 +50,12 @@ class RagQueryLogRepository
         });
     }
 
+    /** 評估用：以 id 讀回紀錄與 contexts，核對實際寫入的內容 */
+    public function findWithContexts(int $id): ?RagQueryLog
+    {
+        return RagQueryLog::with('contexts')->find($id);
+    }
+
     private function create(string $question, RagAnswer $answer, QuerySource $source): RagQueryLog
     {
         return RagQueryLog::create([
