@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ch16 Judge output record (one line of judge-*.jsonl)",
+  "type": "object",
+  "required": ["run_id", "qid", "judge_model", "judge_prompt_version", "mode", "faithfulness", "correctness"],
+  "properties": {
+    "run_id": {"type": "string", "description": "G1..G4, M1, M2"},
+    "qid": {"type": "string", "description": "Q01..Q80"},
+    "turn": {"type": ["integer", "null"], "description": "多輪才有"},
+    "judge_model": {"type": "string"},
+    "judge_provider": {"enum": ["openai", "ollama"]},
+    "judge_prompt_version": {"type": "string", "pattern": "^v[0-9]+$"},
+    "judge_params": {"type": "object", "description": "實際使用的 temperature 等參數"},
+    "mode": {"enum": ["full", "verify"]},
+    "judge_error": {"type": ["string", "null"], "description": "解析失敗或呼叫失敗時填入原因；不得略過該題"},
+    "faithfulness": {
+      "type": ["object", "null"],
+      "required": ["claims", "answer_type"],
+      "properties": {
+        "answer_type": {"enum": ["answer", "refusal", "partial_with_gap"]},
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "text", "label", "cited", "citation"],
+            "properties": {
+              "id": {"type": "string"},
+              "text": {"type": "string"},
+              "label": {"enum": ["S", "C", "U", "N"]},
+              "cited": {"type": "array", "items": {"type": "integer"}},
+              "citation": {"enum": ["ok", "wrong_chunk", "wrong_law", "unsupported", "NA"]},
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["n", "quote"],
+                  "properties": {
+                    "n": {"type": "integer"},
+                    "quote": {"type": "string"}
+                  }
+                }
+              },
+              "evidence_valid": {"type": ["boolean", "null"], "description": "程式做子字串比對後填入；S/C 以外為 null"},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "correctness": {
+      "type": ["object", "null"],
+      "required": ["correctness"],
+      "properties": {
+        "key_points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "status"],
+            "properties": {
+              "id": {"type": "string"},
+              "status": {"enum": ["covered", "missed", "contradicted"]},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "extra_contradictions": {"type": "array", "items": {"type": "string"}},
+        "correctness": {"enum": ["full", "partial", "wrong", "refusal"]},
+        "premise": {"enum": ["corrected", "accepted", "ignored", "na"]},
+        "memory_override": {"type": "boolean"}
+      }
+    },
+    "usage": {"type": "object", "description": "input/output tokens per stage"}
+  }
+}

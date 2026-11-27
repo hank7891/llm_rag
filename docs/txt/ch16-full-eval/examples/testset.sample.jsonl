@@ -1,0 +1,2 @@
+{"id": "Q40", "category": "temporal", "answerable": "yes", "question": "公投是不是固定在八月第四個星期六投票？", "expected": [{"doc": "公民投票法", "article": "23"}], "key_points": ["現行規定不是固定日期", "公告成立後三個月起至六個月內舉行", "期間內有全國性選舉時應同日舉行"]}
+{"id": "Q52", "category": "no_answer", "answerable": "no", "question": "個人捐給候選人的政治獻金上限是多少？", "expected": [], "key_points": []}
