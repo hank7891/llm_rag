@@ -19,7 +19,8 @@ class ReferenceContextBuilder
         $used = 0;
 
         foreach ($chunks as $i => $chunk) {
-            $block = '['.($i + 1).'] '.$this->neutralizeTags($chunk->content);
+            $text = $this->neutralizeTags($chunk->content);
+            $block = '['.($i + 1).'] '.$text;
 
             // 超過預算時從排名最後整段捨去，不從 Chunk 中間截斷（截斷的條文可能意思相反）。
             // 第 1 名一定保留：否則「有候選」會因為設定值變成沒有參考資料
@@ -29,7 +30,7 @@ class ReferenceContextBuilder
 
             $blocks[] = $block;
             $used += mb_strlen($block);
-            $references[] = new Reference($i + 1, $chunk->chunkId, $chunk->documentId, $chunk->documentName, $chunk->section, $chunk->pageStart, $chunk->pageEnd, $chunk->score);
+            $references[] = new Reference($i + 1, $chunk->chunkId, $chunk->documentId, $chunk->documentName, $chunk->section, $chunk->pageStart, $chunk->pageEnd, $chunk->score, $text);
         }
 
         return new ReferenceContext(implode("\n", $blocks), $references, count($chunks) - count($blocks));

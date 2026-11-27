@@ -5,7 +5,9 @@ namespace App\Repositories;
 use App\Models\RagQueryLog;
 use App\Rag\Answer\QuerySource;
 use App\Rag\Answer\RagAnswer;
+use App\Rag\Answer\Reference;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 
 class RagQueryLogRepository
 {
@@ -26,7 +28,29 @@ class RagQueryLogRepository
             ->all();
     }
 
+    /**
+     * 問答紀錄與實際送進 Prompt 的參考資料（rag_query_log_contexts）在同一個 Transaction 寫入，不會只留下一半。
+     */
     public function record(string $question, RagAnswer $answer, QuerySource $source): RagQueryLog
+    {
+        return DB::transaction(function () use ($question, $answer, $source) {
+            $log = $this->create($question, $answer, $source);
+            $log->contexts()->createMany(array_map(fn (Reference $r) => [
+                'number' => $r->number,
+                'chunk_id' => $r->chunkId,
+                'document_name' => $r->documentName,
+                'section' => $r->section,
+                'page_start' => $r->pageStart,
+                'page_end' => $r->pageEnd,
+                'content' => $r->text,
+                'created_at' => $log->created_at,
+            ], $answer->references));
+
+            return $log;
+        });
+    }
+
+    private function create(string $question, RagAnswer $answer, QuerySource $source): RagQueryLog
     {
         return RagQueryLog::create([
             'conversation_id' => $answer->conversationId,
@@ -37,6 +61,8 @@ class RagQueryLogRepository
             'top1_score' => $answer->retrieval->topScore(),
             'score_threshold' => $answer->retrieval->scoreThreshold,
             'passed_count' => count($answer->retrieval->chunks),
+            'context_source_key' => $answer->retrieval->contextSource,
+            'dropped_chunk_count' => $answer->droppedChunks,
             'status_key' => $answer->status,
             'source_key' => $source,
             'llm_called' => $answer->llmCalled,

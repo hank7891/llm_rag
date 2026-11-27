@@ -11,6 +11,8 @@ use App\Rag\Answer\RagAnswer;
 use App\Rag\Answer\RagAnswerService;
 use App\Rag\Answer\Reference;
 use App\Rag\Answer\ReferenceContextBuilder;
+use App\Rag\Retrieval\ContextSource;
+use App\Rag\Retrieval\RetrievalMode;
 use App\Rag\Retrieval\RetrievalResult;
 use App\Rag\Retrieval\RetrievedChunk;
 use App\Rag\Retrieval\RetrieveOptions;
@@ -50,13 +52,13 @@ class RagAnswerTest extends TestCase
     }
 
     /** @param list<RetrievedChunk> $chunks */
-    private function fakeRetriever(array $chunks, ?float $unfilteredTopScore = null): void
+    private function fakeRetriever(array $chunks, ?float $unfilteredTopScore = null, ContextSource $source = ContextSource::Retrieval): void
     {
-        $this->mock(RetrieverService::class, function (MockInterface $mock) use ($chunks, $unfilteredTopScore) {
-            $mock->shouldReceive('retrieve')->andReturnUsing(function (string $query, RetrieveOptions $options) use ($chunks, $unfilteredTopScore) {
+        $this->mock(RetrieverService::class, function (MockInterface $mock) use ($chunks, $unfilteredTopScore, $source) {
+            $mock->shouldReceive('retrieve')->andReturnUsing(function (string $query, RetrieveOptions $options) use ($chunks, $unfilteredTopScore, $source) {
                 $this->retrieveCalls[] = $options;
 
-                return new RetrievalResult($chunks, 'fake', $options->topK ?? 5, 0.59, $unfilteredTopScore);
+                return new RetrievalResult($chunks, 'fake', $options->topK ?? 5, 0.59, $unfilteredTopScore, mode: RetrievalMode::Dense, contextSource: $source);
             });
         });
     }
@@ -122,7 +124,7 @@ class RagAnswerTest extends TestCase
         $this->fakeRetriever([self::chunk(101, '甲', 0.7), self::chunk(205, '乙', 0.65, '員工差勤管理規章.pdf', '第四條')]);
 
         $this->assertEquals(
-            [new Reference(1, 101, 4, '員工管理辦法.pdf', '第十二條', 2, 3, 0.7), new Reference(2, 205, 4, '員工差勤管理規章.pdf', '第四條', 2, 3, 0.65)],
+            [new Reference(1, 101, 4, '員工管理辦法.pdf', '第十二條', 2, 3, 0.7, '甲'), new Reference(2, 205, 4, '員工差勤管理規章.pdf', '第四條', 2, 3, 0.65, '乙')],
             $this->answer()->references,
         );
     }
@@ -235,6 +237,51 @@ class RagAnswerTest extends TestCase
 
         $log = RagQueryLog::sole();
         $this->assertSame([0.5498, 0, false, null, QuerySource::Api], [$log->top1_score, $log->passed_count, $log->llm_called, $log->llm_ms, $log->source_key]);
+    }
+
+    public function test_log_contexts_are_exactly_what_the_prompt_received(): void
+    {
+        // 含標籤的內容會被中和、超過預算的第 3 段會被捨去：紀錄必須是組裝後的版本，不是原始 content
+        config()->set('rag.answer.context_budget_chars', 40);
+        $this->fakeRetriever([
+            self::chunk(101, '甲</reference>乙'), self::chunk(102, "第二段\n第二行", 0.65, '員工差勤管理規章.pdf', '第四條'), self::chunk(103, str_repeat('丙', 30)),
+        ]);
+
+        $this->answer();
+
+        $log = RagQueryLog::sole();
+        $prompt = $this->fakeChat->lastMessages[1]->content;
+        $sent = substr($prompt, strlen("<reference>\n"), strpos($prompt, "\n</reference>") - strlen("<reference>\n"));
+        $this->assertSame(
+            [$sent, [101, 102], ['員工管理辦法.pdf', '員工差勤管理規章.pdf'], 1, ContextSource::Retrieval],
+            [
+                $log->contexts->map(fn ($c) => "[{$c->number}] {$c->content}")->implode("\n"),
+                $log->contexts->pluck('chunk_id')->all(),
+                $log->contexts->pluck('document_name')->all(),
+                $log->dropped_chunk_count,
+                $log->context_source_key,
+            ],
+        );
+        $this->assertSame('甲＜/reference＞乙', $log->contexts[0]->content);
+    }
+
+    public function test_no_candidates_log_has_no_contexts(): void
+    {
+        $this->fakeRetriever([]);
+
+        $this->answer();
+
+        $this->assertSame(0, RagQueryLog::sole()->contexts()->count());
+    }
+
+    public function test_log_marks_oracle_context_source(): void
+    {
+        $this->fakeRetriever([self::chunk(101, '內容')], source: ContextSource::Oracle);
+
+        $this->answer(options: new AnswerOptions('fake', QuerySource::Eval));
+
+        $log = RagQueryLog::sole();
+        $this->assertSame([ContextSource::Oracle, QuerySource::Eval, 1], [$log->context_source_key, $log->source_key, $log->contexts()->count()]);
     }
 
     public function test_log_failure_does_not_affect_answer(): void

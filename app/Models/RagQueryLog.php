@@ -5,7 +5,9 @@ namespace App\Models;
 use App\Rag\Answer\AnswerStatus;
 use App\Rag\Answer\QuerySource;
 use App\Rag\Conversation\RewriteStatus;
+use App\Rag\Retrieval\ContextSource;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
@@ -13,6 +15,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property float|null $top1_score
  * @property float|null $score_threshold
  * @property int $passed_count
+ * @property ContextSource $context_source_key
+ * @property int $dropped_chunk_count
  * @property AnswerStatus $status_key
  * @property QuerySource $source_key
  * @property bool $llm_called
@@ -36,7 +40,7 @@ class RagQueryLog extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'conversation_id', 'question', 'rewritten_question', 'rewrite_status_key', 'rewrite_ms', 'top1_score', 'score_threshold', 'passed_count', 'status_key', 'source_key', 'llm_called', 'citation_count', 'invalid_ref_count', 'uncited', 'embedding_model',
+        'conversation_id', 'question', 'rewritten_question', 'rewrite_status_key', 'rewrite_ms', 'top1_score', 'score_threshold', 'passed_count', 'context_source_key', 'dropped_chunk_count', 'status_key', 'source_key', 'llm_called', 'citation_count', 'invalid_ref_count', 'uncited', 'embedding_model',
         'provider', 'model', 'input_tokens', 'output_tokens', 'retrieval_ms', 'reranked', 'rerank_degraded', 'rerank_ms', 'llm_ms', 'created_at',
     ];
 
@@ -46,6 +50,8 @@ class RagQueryLog extends Model
             'top1_score' => 'float',
             'score_threshold' => 'float',
             'passed_count' => 'integer',
+            'context_source_key' => ContextSource::class,
+            'dropped_chunk_count' => 'integer',
             'status_key' => AnswerStatus::class,
             'rewrite_status_key' => RewriteStatus::class,
             'rewrite_ms' => 'integer',
@@ -64,5 +70,11 @@ class RagQueryLog extends Model
             'llm_ms' => 'integer',
             'created_at' => 'datetime',
         ];
+    }
+
+    /** @return HasMany<RagQueryLogContext, $this> 依編號排序 */
+    public function contexts(): HasMany
+    {
+        return $this->hasMany(RagQueryLogContext::class)->orderBy('number');
     }
 }
