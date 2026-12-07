@@ -245,6 +245,22 @@ php artisan rag:eval-conversation --rewrite=llm --rerank=on   # 多輪；改寫�
 
 Mac mini（2026-10-30）搬遷後重跑：三組檢索評估每題的名次與門檻判斷都與第一階段相同（只有分數小數差異）；多輪評估在改寫加上 `repeat_penalty 1.05` 後為 100%。
 
+## 回歸測試（Ch16 起）
+
+每次優化檢索、切段、Prompt 或門檻後，以正式問答流程（`RagAnswerService`）重跑 v2.1 Q01～Q60，與 Ch16 的回答檔比對。基準檔在 `storage/eval/ch16/`（commit `1ce1817`，md5 見 `docs/notes/ch16-summary.md`），**不要覆寫**：新結果用 `--output-dir` 寫到別的目錄，`--run` 沿用 G1a／G2a。
+
+```bash
+# 容器內執行；llama-server 要先啟動（Reranker 降級會讓結果不可比）
+php artisan rag:eval-generate --run=G1a --provider=ollama --output-dir=storage/eval/regression/{日期或分支}
+php artisan rag:eval-generate --run=G2a --provider=openai --output-dir=storage/eval/regression/{日期或分支}
+# 只重跑幾題：--only=Q29,Q39,Q41；Oracle（固定送正確條文，只測生成端）：--context=oracle
+```
+
+- 輸出 `answers-{run}.jsonl` 一題一行，欄位與 Ch16 相同：`gate`（是否通過門檻與 Dense 分數）、`contexts`（實際送進 Prompt 的條文）、`status`、`answer`、`citations`。每題都會核對問答紀錄中的 Context，有錯誤時指令回傳失敗。
+- 比對順序：先比 `gate.passed` 與 `contexts` 的法規＋條號（檢索端，結果穩定），再比 `status`（拒答／作答），最後才看 `answer`。回答的 temperature 未固定（backlog #40），Ch16 同設定跑兩輪，G1 只有 28/60 題、G2 只有 7/60 題回答文字完全相同，**回答文字的差異不能單獨當成退步**；結論不同的題目以 a、b 兩輪各跑一次確認。
+- 重點題：長條文切段（Q29、Q39、Q41）、雙胞胎法規（Q30～Q39）、門檻放行的無答案題（Q53、Q56）、未檢索到的條文（Q28、Q48、Q58），見 `docs/notes/ch16-summary.md`。
+- 評估提問一律以 `source_key = eval` 記錄，不影響 `rag:stats` 與門檻校準。
+
 ## 常用指令
 
 以下 `php artisan` 指令都在 app 容器內執行：`docker compose exec -u www-data app php artisan …`。
@@ -255,6 +271,7 @@ Mac mini（2026-10-30）搬遷後重跑：三組檢索評估每題的名次與�
 | `php artisan rag:ask "{問題}" --show-context` | 單次問答，列出檢索結果、送出的訊息、Token 與耗時 |
 | `php artisan rag:search "{問題}"` | 只做檢索，列出每一層（Dense、關鍵字、精確詞、重排）的名次 |
 | `php artisan rag:eval-answer --provider=ollama --set=…` | 端到端問答與引用指標 |
+| `php artisan rag:eval-generate --run=G1a --provider=ollama --output-dir=…` | 以正式流程逐題產生回答（JSONL），回歸比對用，見「回歸測試」 |
 | `php artisan rag:stats --since=…` | 問答紀錄統計：改寫與 Rerank 降級率、各階段 p50 / p95 |
 | `php artisan rag:collections`、`rag:index-check` | Qdrant Collection 與 MySQL 一致性 |
 | `php artisan test --group=qdrant`、`--group=fulltext` | 連本機 Qdrant / MySQL FULLTEXT 的整合測試（預設不執行） |

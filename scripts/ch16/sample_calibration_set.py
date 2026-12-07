@@ -52,31 +52,50 @@ def main() -> None:
     per_run, hold_per_run = args.n // len(runs), args.holdout // len(runs)
     priority = [c.strip() for c in args.priority.split(",") if c.strip()]
 
-    picked: list[dict] = []
-    for run in runs:
+    def cat_of(a: dict) -> str:
+        return a.get("category") or (testset.get(qid_of(a)) or {}).get("category", "unknown")
+
+    # 先以「題號」切 dev／holdout，同一題的所有回答只會落在同一邊。
+    # 否則 Judge Prompt 在 dev 看過某題，holdout 又出現同一題（不同 Provider 的回答），holdout 就不獨立。
+    qids_by_cat: dict[str, list[str]] = defaultdict(list)
+    for q in sorted({qid_of(a) for a in answers}):
+        qids_by_cat[cat_of(next(a for a in answers if qid_of(a) == q))].append(q)
+    hold_qids: set[str] = set()
+    ratio = args.holdout / args.n
+    for cat in sorted(qids_by_cat):
+        qs = qids_by_cat[cat]
+        rng.shuffle(qs)
+        hold_qids.update(qs[: max(1, round(len(qs) * ratio))] if len(qs) > 1 else [])
+
+    def draw(pool: list[dict], k: int) -> list[dict]:
         by_cat: dict[str, list[dict]] = defaultdict(list)
-        for a in answers:
-            if a["run_id"] == run:
-                cat = a.get("category") or (testset.get(qid_of(a)) or {}).get("category", "unknown")
-                by_cat[cat].append(a)
+        for a in sorted(pool, key=qid_of):
+            by_cat[cat_of(a)].append(a)
         for lst in by_cat.values():
-            lst.sort(key=qid_of)
             rng.shuffle(lst)
         order = priority + sorted(c for c in by_cat if c not in priority)
         chosen: list[dict] = []
-        while len(chosen) < per_run and any(by_cat.get(c) for c in order):
+        while len(chosen) < k and any(by_cat.get(c) for c in order):
             for c in order:
-                if len(chosen) >= per_run:
+                if len(chosen) >= k:
                     break
                 if by_cat.get(c):
                     chosen.append(by_cat[c].pop())
-        if len(chosen) < per_run:
-            print(f"警告：{run} 只有 {len(chosen)} 筆可抽")
-        rng.shuffle(chosen)
-        for i, a in enumerate(chosen):
-            a = dict(a)
-            a["split"] = "holdout" if i < hold_per_run else "dev"
-            picked.append(a)
+        return chosen
+
+    picked: list[dict] = []
+    for run in runs:
+        mine = [a for a in answers if a["run_id"] == run]
+        for split, pool, k in (("holdout", [a for a in mine if qid_of(a) in hold_qids], hold_per_run),
+                               ("dev", [a for a in mine if qid_of(a) not in hold_qids], per_run - hold_per_run)):
+            chosen = draw(pool, k)
+            if len(chosen) < k:
+                print(f"警告：{run} {split} 只有 {len(chosen)} 筆可抽")
+            picked.extend({**a, "split": split} for a in chosen)
+
+    dev_q = {qid_of(a) for a in picked if a["split"] == "dev"}
+    hold_q = {qid_of(a) for a in picked if a["split"] == "holdout"}
+    assert not dev_q & hold_q, f"dev 與 holdout 題號重疊：{dev_q & hold_q}"
 
     picked.sort(key=lambda a: (a["split"] != "dev", a["run_id"], qid_of(a)))
     out = Path(args.out_dir)
